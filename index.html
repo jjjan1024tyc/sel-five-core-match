@@ -14,7 +14,6 @@
     --accent: #3b6ef5;
     --ok: #16a34a;
     --bad: #dc2626;
-    --star: #f5b301;
     --c1: #e85d75; --c1s: #fde8ec;
     --c2: #f08a24; --c2s: #fef0e1;
     --c3: #2f9e6e; --c3s: #e3f5ec;
@@ -27,7 +26,7 @@
     font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
     font-size: 18.7px; line-height: 1.6;
   }
-  header { padding: 16px 16px 4px; text-align: center; }
+  header { padding: 16px 16px 4px; text-align: center; position: relative; }
   h1 { margin: 0; font-size: 30.8px; }
   .sub { color: var(--muted); font-size: 17.6px; margin-top: 2px; }
 
@@ -51,7 +50,16 @@
   .lvl.done.active { border-color: var(--accent); }
   .lvl .st { font-size: 15.4px; font-weight: 600; color: var(--muted); }
   .lvl.done .st { color: var(--ok); }
-  .lvl .stars { color: var(--star); letter-spacing: 2px; font-size: 15.4px; }
+  .lvl .score { color: var(--ok); font-size: 17.6px; font-weight: 800; }
+  .total {
+    border-radius: 14px; background: var(--panel); border: 2px dashed var(--line);
+    text-align: center; padding: 8px 4px; font-size: 16.5px; color: var(--muted); font-weight: 700;
+  }
+  .total b { display: block; font-size: 24.2px; color: var(--ink); }
+  #account { display: none; position: absolute; top: 10px; right: 16px; font-size: 14.3px; line-height: 1.4; text-align: right; color: var(--muted); }
+  #syncStatus.ok { color: var(--ok); }
+  #syncStatus.warn { color: #c77700; }
+  #syncStatus.bad { color: var(--bad); }
   .btn {
     font: inherit; font-size: 17.6px; font-weight: 700; padding: 9px 12px;
     border-radius: 10px; border: 2px solid var(--line); background: var(--panel);
@@ -129,8 +137,8 @@
     max-width: 440px; width: 100%; box-shadow: 0 20px 50px #0005; animation: pop .4s;
   }
   .modal h2 { margin: 0 0 6px; font-size: 33px; }
-  .modal .big { font-size: 50.6px; color: var(--star); letter-spacing: 6px; margin: 6px 0; }
-  .modal .big .off { color: #d9dde5; }
+  .modal .big { font-size: 50.6px; font-weight: 800; color: var(--accent); margin: 6px 0; }
+  .modal .big small { font-size: 24.2px; }
   .modal p { margin: 6px 0 18px; color: var(--muted); }
   .modal .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 70; }
@@ -141,6 +149,7 @@
   @media (max-width: 1024px) {
     body { font-size: 17.6px; }
     .layout { grid-template-columns: 112px 1fr; gap: 12px; }
+    #account { position: static; text-align: center; margin-bottom: 6px; }
     .lvl { font-size: 16.5px; padding: 8px 4px; }
     .slots { gap: 6px; }
     .slot { padding: 6px; }
@@ -162,6 +171,7 @@
 </head>
 <body>
 <header>
+  <div id="account"><div id="accountEmail"></div><div id="syncStatus"></div></div>
   <h1>認識 SEL 五大核心｜配對挑戰</h1>
   <div class="sub">把下方的卡片拖到上方對應的核心能力；也可以先點卡片、再點能力</div>
 </header>
@@ -170,6 +180,7 @@
   <aside>
     <div class="asidehead">關卡</div>
     <div id="levels" style="display:contents"></div>
+    <div class="total">總分<b id="total">0</b>/ 500</div>
     <button class="btn" id="replay">↻ 重玩本關</button>
     <button class="linkbtn" id="resetAll">清除所有過關紀錄</button>
   </aside>
@@ -184,7 +195,7 @@
 <div class="overlay" id="overlay">
   <div class="modal">
     <h2 id="mTitle">過關！</h2>
-    <div class="big" id="mStars"></div>
+    <div class="big" id="mScore"></div>
     <p id="mText"></p>
     <div class="row" id="mBtns"></div>
   </div>
@@ -224,32 +235,36 @@ const LEVELS = [
     "誠實面對錯誤： 不小心打破教室的玻璃或弄壞公用器材，雖然很怕被罵，但評估隱瞞會造成別人受傷或更嚴重的誤會，決定主動向老師報告並討論賠償或善後方式。",
   ] },
 ];
-const STORE_KEY = "sel5-match-progress-v1";
 
 // 拆出情境前面的小標題（例：「分辨情緒：」），遊戲中先隱藏
 function splitLabel(text) {
   const m = text.match(/^([^：「」]{2,14})：\s*(.*)$/s);
   return m ? { label: m[1], body: m[2] } : { label: "", body: text };
 }
+/* 本機紀錄：從 GAS 打開時依帳號分開存，共用電腦也不會看到別人的成績 */
+function storeKey() { return "sel5-scores-v2" + (userEmail ? ":" + userEmail : ""); }
 function loadProgress() {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; }
+  try { return JSON.parse(localStorage.getItem(storeKey())) || {}; } catch (e) { return {}; }
 }
 function saveProgress(p) {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(p)); } catch (e) {}
+  try { localStorage.setItem(storeKey(), JSON.stringify(p)); } catch (e) {}
 }
 function shuffle(a) {
   a = a.slice();
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-function starsFor(mistakes) { return mistakes === 0 ? 3 : mistakes <= 2 ? 2 : 1; }
-function starText(n) { return "★".repeat(n) + "☆".repeat(3 - n); }
+/* 每關滿分 100，每錯 1 次扣 10 分，最低 50 分 */
+function scoreFor(mistakes) { return Math.max(50, 100 - 10 * mistakes); }
+function totalScore() { return LEVELS.reduce((a, _, i) => a + (progress[i] || 0), 0); }
 function setColor(el, ab) {
   el.style.setProperty("--c", `var(--c${ab.color})`);
   el.style.setProperty("--cs", `var(--c${ab.color}s)`);
 }
 
-let progress = loadProgress();     // { "0": 3, ... } 每關最佳星等
+const hasServer = typeof google !== "undefined" && !!google.script && !!google.script.run;
+let userEmail = "";
+let progress = hasServer ? {} : loadProgress();   // { "0": 90, ... } 每關最高分
 let current = 0;
 let state;                          // { matched:Set, mistakes, selCard }
 
@@ -263,11 +278,12 @@ function renderLevels() {
     const best = progress[i];
     b.className = "lvl" + (i === current ? " active" : "") + (best ? " done" : "");
     b.innerHTML = `<span>${lv.title}</span>` +
-      (best ? `<span class="st">✅ 過關</span><span class="stars">${starText(best)}</span>`
+      (best ? `<span class="st">✅ 過關</span><span class="score">${best} 分</span>`
             : `<span class="st">第 ${i + 1} 關</span>`);
     b.onclick = () => startLevel(i);
     box.appendChild(b);
   });
+  $("total").textContent = totalScore();
 }
 
 function renderInfo() {
@@ -422,11 +438,13 @@ function flash(n, cls) {
 
 /* ---------- 過關 ---------- */
 function levelComplete() {
-  const s = starsFor(state.mistakes);
+  const s = scoreFor(state.mistakes);
   const wasAllDone = LEVELS.every((_, i) => progress[i]);
-  progress[current] = Math.max(progress[current] || 0, s);
+  const prevBest = progress[current] || 0;
+  progress[current] = Math.max(prevBest, s);
   saveProgress(progress);
   renderLevels();
+  syncScores();
 
   const allDone = LEVELS.every((_, i) => progress[i]);
   const next = LEVELS.findIndex((_, i) => !progress[i]);
@@ -434,23 +452,23 @@ function levelComplete() {
 
   if (allDone && !wasAllDone) {
     $("mTitle").textContent = "🎉 全部過關！";
-    $("mText").innerHTML = `你已完成 SEL 五大核心全部 5 關！<br>總星數：<b>${totalStars()}</b> / 15`;
+    $("mText").innerHTML = `你已完成 SEL 五大核心全部 5 關！<br>總分：<b>${totalScore()}</b> / 500`;
     btns.push(`<button class="btn primary" data-act="close">太棒了</button>`);
     confetti(4500);
   } else {
     $("mTitle").textContent = "過關！";
     $("mText").innerHTML = `「${LEVELS[current].title}」錯誤 ${state.mistakes} 次` +
-      (s < 3 ? "<br>零失誤可以拿到三顆星喔！" : "<br>零失誤，完美！");
+      (s < 100 ? "<br>每錯 1 次扣 10 分，零失誤就是 100 分！" : "<br>零失誤，完美！") +
+      (prevBest > s ? `<br>（這關最高分 ${prevBest} 分會保留）` : "");
     if (next >= 0) btns.push(`<button class="btn primary" data-act="go" data-i="${next}">下一關：${LEVELS[next].title} →</button>`);
     else btns.push(`<button class="btn primary" data-act="close">好</button>`);
     confetti(1800);
   }
-  $("mStars").innerHTML = "★".repeat(s) + `<span class="off">${"★".repeat(3 - s)}</span>`;
+  $("mScore").innerHTML = `${s}<small> 分</small>`;
   $("mBtns").innerHTML = btns.join("");
   $("overlay").classList.add("show");
 }
 
-function totalStars() { return LEVELS.reduce((a, _, i) => a + (progress[i] || 0), 0); }
 
 $("mBtns").addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -492,7 +510,95 @@ function confetti(ms) {
   })(performance.now());
 }
 
-startLevel(Math.max(0, LEVELS.findIndex((_, i) => !progress[i])));
+/* ================= 上傳成績到老師的試算表 =================
+   只有透過 Google Apps Script 網頁應用程式開啟時才會上傳；
+   放在 GitHub 時不會上傳，成績只存在這台電腦的瀏覽器。 */
+function setSyncStatus(text, cls) {
+  const el = $("syncStatus");
+  el.textContent = text;
+  el.className = cls || "";
+}
+
+function scoresArray() { return LEVELS.map((_, i) => progress[i] || ""); }
+
+function mergeScores(list) {
+  (list || []).forEach((v, i) => {
+    const n = Number(v);
+    if (v !== "" && v !== null && n > 0) progress[i] = Math.max(progress[i] || 0, n);
+  });
+}
+
+function initAccount() {
+  $("account").style.display = "block";
+  $("resetAll").style.display = "none";       // 試算表的成績清不掉，GAS 版不顯示
+  setSyncStatus("讀取帳號與成績中…");
+  callServer("getInit", null, 3, (res) => {
+    userEmail = res.email || "";
+    if (!userEmail) {
+      useLocalOnly();
+      $("accountEmail").textContent = "⚠️ 未取得學校帳號";
+      setSyncStatus("成績不會上傳，請改用學校帳號登入", "warn");
+      return;
+    }
+    $("accountEmail").textContent = "👤 " + userEmail;
+    const local = loadProgress();
+    const before = JSON.stringify(scoresArray());
+    mergeScores(LEVELS.map((_, i) => local[i] || ""));
+    mergeScores(res.scores);
+    saveProgress(progress);
+    renderLevels();
+    // 本機有、試算表還沒有的成績（例如上次上傳失敗），補傳一次
+    const serverArr = LEVELS.map((_, i) => Number(res.scores && res.scores[i]) || 0);
+    if (LEVELS.some((_, i) => (progress[i] || 0) > serverArr[i])) syncScores();
+    else setSyncStatus("每過一關，成績會自動上傳", "ok");
+    if (state.matched.size === 0 && before !== JSON.stringify(scoresArray())) startLevel(firstUnfinished());
+  }, () => { useLocalOnly(); setSyncStatus("⚠️ 無法連線，成績先存在這台電腦", "warn"); });
+}
+
+/* 讀不到帳號或連不上時，至少顯示這台電腦的紀錄 */
+function useLocalOnly() {
+  mergeScores(LEVELS.map((_, i) => loadProgress()[i] || ""));
+  renderLevels();
+}
+
+let syncing = false, syncAgain = false;
+function syncScores() {
+  if (!hasServer || !userEmail) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  setSyncStatus("☁️ 成績上傳中…");
+  const done = () => { syncing = false; if (syncAgain) { syncAgain = false; syncScores(); } };
+  callServer("saveScores", { scores: scoresArray() }, 3, (res) => {
+    mergeScores(res && res.scores);
+    saveProgress(progress);
+    renderLevels();
+    setSyncStatus(`☁️ 已上傳：完成 ${res.solved} 關，總分 ${res.total}`, "ok");
+    done();
+  }, (err) => {
+    setSyncStatus("⚠️ 上傳失敗，下次過關會再補傳" + (err && err.message ? "（" + err.message + "）" : ""), "bad");
+    done();
+  });
+}
+
+/* 呼叫 GAS；失敗時隔幾秒（隨機錯開）自動重試，避免全班同時擠進去 */
+function callServer(fn, arg, tries, ok, fail) {
+  const attempt = (left) => {
+    google.script.run
+      .withSuccessHandler(ok)
+      .withFailureHandler((err) => {
+        if (left > 1) {
+          setSyncStatus("⏳ 連線忙碌，稍後自動重試…", "warn");
+          setTimeout(() => attempt(left - 1), 2000 + Math.random() * 6000);
+        } else fail(err);
+      })[fn](arg);
+  };
+  attempt(tries);
+}
+
+function firstUnfinished() { return Math.max(0, LEVELS.findIndex((_, i) => !progress[i])); }
+
+startLevel(firstUnfinished());
+if (hasServer) initAccount();
 </script>
 </body>
 </html>
